@@ -9,8 +9,7 @@ Assistive DFIR & Lab Command Scaffolding
 import os
 import sys
 import subprocess
-import msvcrt
-import winsound
+from linux_compat import beep, getch
 from typing import Dict, List, Optional
 from rich.console import Console
 from rich.panel import Panel
@@ -19,7 +18,7 @@ from rich.syntax import Syntax
 
 from clipboard_helper import set_clipboard_text
 
-console = Console(force_terminal=True, legacy_windows=False)
+console = Console(force_terminal=True)
 
 # Command Catalog
 LAB_CATALOG: Dict[str, Dict] = {
@@ -148,24 +147,23 @@ LAB_CATALOG: Dict[str, Dict] = {
 def execute_command_inline(cmd_str: str):
     """Executes the command locally and prints stdout/stderr."""
     console.print(f"\n[bold cyan]>> Executing:[/bold cyan] [yellow]{cmd_str}[/yellow]\n")
+    if "Get-" in cmd_str or "Select-Object" in cmd_str:
+        console.print("[yellow][!] Windows PowerShell recipe — copied to clipboard for a Windows VM/host.[/yellow]")
+        console.print("\n[dim]Press any key to return to category...[/dim]")
+        getch()
+        return
     try:
-        # Determine shell: PowerShell for PS syntax, else cmd
-        is_powershell = "Get-" in cmd_str or "Select-Object" in cmd_str
-        shell_cmd = ["powershell.exe", "-NoProfile", "-Command", cmd_str] if is_powershell else cmd_str
-        
-        proc = subprocess.run(shell_cmd, capture_output=True, text=True, timeout=60)
-        
+        proc = subprocess.run(cmd_str, shell=True, capture_output=True, text=True, timeout=60)
         if proc.stdout:
             console.print(Panel(proc.stdout.strip(), border_style="green", title="Execution Output"))
         if proc.stderr:
             console.print(Panel(proc.stderr.strip(), border_style="red", title="Execution Errors"))
-        
-        winsound.MessageBeep(winsound.MB_OK)
+        beep()
     except Exception as e:
         console.print(f"[bold red][!] Execution failed: {e}[/bold red]")
-    
+
     console.print("\n[dim]Press any key to return to category...[/dim]")
-    msvcrt.getch()
+    getch()
 
 def show_category_menu(cat_key: str):
     cat_data = LAB_CATALOG[cat_key]
@@ -191,28 +189,27 @@ def show_category_menu(cat_key: str):
         console.print(table)
         console.print("\n[bold white]Actions:[/bold white] Press [bold cyan][1 - " + str(len(items)) + "][/bold cyan] to select | [bold red][b][/bold red] Back to Categories")
 
-        key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
+        key = getch().decode("utf-8", errors="ignore").lower()
 
-        if key in ("b", "q", "x"):
+        if key in ("b", "q", "x", "\x03"):
             break
 
         if key.isdigit():
             idx = int(key)
             if 1 <= idx <= len(items):
                 selected = items[idx - 1]
-                
-                # Auto-copy to clipboard immediately
+
                 set_clipboard_text(selected["cmd"])
-                winsound.MessageBeep(winsound.MB_ICONASTERISK)
+                beep()
 
                 console.clear()
                 action_box = (
-                    f"[bold green][OK] COMMAND PRIMED ON WINDOWS CLIPBOARD![/bold green]\n\n"
+                    f"[bold green][OK] COMMAND PRIMED ON CLIPBOARD![/bold green]\n\n"
                     f"[bold white]Objective:[/bold white] {selected['name']}\n"
                     f"[dim]{selected['desc']}[/dim]\n\n"
                     f"[bold yellow]Syntax:[/bold yellow]\n"
                     f"[bold cyan]{selected['cmd']}[/bold cyan]\n\n"
-                    f"[white]Clipboard is loaded—simply press [bold green]Ctrl + V[/bold green] in your lab terminal.[/white]"
+                    f"[white]Clipboard is loaded—simply press [bold green]Ctrl + Shift + V[/bold green] in your lab terminal.[/white]"
                 )
                 console.print(Panel(action_box, border_style="green", title="Zero-Typing Scaffolding"))
                 console.print(
@@ -222,12 +219,12 @@ def show_category_menu(cat_key: str):
                     "[dim][Any Other Key] Back[/dim]"
                 )
 
-                sub_key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
+                sub_key = getch().decode("utf-8", errors="ignore").lower()
                 if sub_key == "e":
                     execute_command_inline(selected["cmd"])
                 elif sub_key == "c":
                     set_clipboard_text(selected["cmd"])
-                    winsound.Beep(1200, 100)
+                    beep(1200, 100)
 
 def run_lab_runner():
     """Main hub for Lab Runner."""
@@ -247,11 +244,11 @@ def run_lab_runner():
         )
         console.print(Panel(menu_text, border_style="cyan"))
 
-        key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
+        key = getch().decode("utf-8", errors="ignore").lower()
 
         if key in LAB_CATALOG:
             show_category_menu(key)
-        elif key in ("q", "x", "b"):
+        elif key in ("q", "x", "b", "\x03"):
             break
 
 if __name__ == "__main__":

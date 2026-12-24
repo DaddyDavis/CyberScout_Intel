@@ -1,40 +1,44 @@
-import tkinter as tk
+"""Native Wayland/X11 clipboard helper for CyberScout Intel."""
+
+import shutil
 import subprocess
 
-def get_clipboard_text():
-    try:
-        r = tk.Tk()
-        r.withdraw()
-        val = r.clipboard_get()
-        r.destroy()
-        return val.strip() if val else ""
-    except Exception:
-        # Fallback to PowerShell
-        try:
-            out = subprocess.check_output(
-                ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
-                text=True,
-                encoding="utf-8",
-                errors="replace"
-            )
-            return out.strip() if out else ""
-        except Exception:
-            return ""
 
-def set_clipboard_text(text):
-    try:
-        r = tk.Tk()
-        r.withdraw()
-        r.clipboard_clear()
-        r.clipboard_append(text)
-        r.update()
-        r.destroy()
-        return True
-    except Exception:
+def get_clipboard_text() -> str:
+    """Reads clipboard text via wl-paste (Wayland) or xclip/xsel (X11)."""
+    candidates = []
+    if shutil.which("wl-paste"):
+        candidates.append(["wl-paste", "--no-newline"])
+    if shutil.which("xclip"):
+        candidates.append(["xclip", "-selection", "clipboard", "-o"])
+    if shutil.which("xsel"):
+        candidates.append(["xsel", "--clipboard", "--output"])
+
+    for cmd in candidates:
         try:
-            p = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Set-Clipboard -Value $input"],
-                                 stdin=subprocess.PIPE, text=True, encoding="utf-8")
-            p.communicate(input=text)
-            return True
+            proc = subprocess.run(cmd, capture_output=True, text=True, timeout=2)
+            if proc.returncode == 0 and proc.stdout:
+                return proc.stdout.strip()
         except Exception:
-            return False
+            continue
+    return ""
+
+
+def set_clipboard_text(text: str) -> bool:
+    """Writes text to clipboard via wl-copy (Wayland) or xclip/xsel (X11)."""
+    candidates = []
+    if shutil.which("wl-copy"):
+        candidates.append(["wl-copy"])
+    if shutil.which("xclip"):
+        candidates.append(["xclip", "-selection", "clipboard"])
+    if shutil.which("xsel"):
+        candidates.append(["xsel", "--clipboard", "--input"])
+
+    for cmd in candidates:
+        try:
+            proc = subprocess.run(cmd, input=text, text=True, timeout=2)
+            if proc.returncode == 0:
+                return True
+        except Exception:
+            continue
+    return False

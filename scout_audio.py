@@ -1,7 +1,7 @@
 """
 CyberScout Audio-Brief (scout_audio.py)
 Assistive Voice Synthesis & Screen-Free Scaffolding
-- Offline Windows SAPI Text-to-Speech engine
+- Offline Piper / PipeWire (fallback: espeak-ng) Text-to-Speech engine
 - Strips Markdown into clean spoken-word audio
 - 1-Key Controls (Space: Pause/Resume, +: Faster, -: Slower, s: Stop)
 - Zero typing required
@@ -11,29 +11,20 @@ import os
 import re
 import time
 import glob
-import msvcrt
-import winsound
-import win32com.client
-from typing import Optional, List, Dict
+from typing import Optional, List
 from rich.console import Console
 from rich.panel import Panel
-from rich.text import Text
+from linux_compat import LinuxSpeaker, beep, getch, kbhit
 
-console = Console(force_terminal=True, legacy_windows=False)
+console = Console(force_terminal=True)
 NOTES_DIR = os.path.join(os.path.dirname(__file__), "Notes")
 
-# SAPI Flag Constants
-SVSFlagsAsync = 1
-SVSFPurgeBeforeSpeak = 2
-
 def get_speaker():
-    try:
-        sp = win32com.client.Dispatch("SAPI.SpVoice")
-        sp.Rate = 1  # Brisk, engaging cadence for ADHD retention
-        return sp
-    except Exception as e:
-        console.print(f"[red][!] Error initializing Windows SAPI Speech Engine: {e}[/red]")
+    sp = LinuxSpeaker()
+    if sp.backend == "none":
+        console.print("[red][!] No TTS engine found (install piper/pw-play or espeak-ng).[/red]")
         return None
+    return sp
 
 def clean_markdown_for_speech(md_text: str) -> str:
     """
@@ -148,7 +139,7 @@ def play_audio_stream(text_to_speak: str, title: str = "Audio Brief"):
         return
 
     # Start playback asynchronously
-    speaker.Speak(spoken_text, SVSFlagsAsync | SVSFPurgeBeforeSpeak)
+    speaker.speak(spoken_text)
     is_paused = False
 
     while True:
@@ -156,43 +147,40 @@ def play_audio_stream(text_to_speak: str, title: str = "Audio Brief"):
         state = "[bold green]PLAYING[/bold green]" if not is_paused else "[bold yellow]PAUSED[/bold yellow]"
         status_panel = (
             f"[bold cyan]CYBERSCOUT AUDIO-BRIEF[/bold cyan] [dim]|[/dim] [bold green]{title}[/bold green]\n"
-            f"Playback State: {state} | Voice Speed: [bold yellow]{speaker.Rate}[/bold yellow] (-10 to +10)\n\n"
+            f"Playback State: {state} | Engine: [cyan]{speaker.backend}[/cyan] | Speed: [bold yellow]{speaker.rate}[/bold yellow] (-10 to +10)\n\n"
             "[bold white]1-Key Controls:[/bold white]\n"
             "  [bold cyan][SPACE][/bold cyan]  Pause / Resume\n"
-            "  [bold yellow][+][/bold yellow]      Speed Up Voice Rate\n"
-            "  [bold yellow][-][/bold yellow]      Slow Down Voice Rate\n"
+            "  [bold yellow][+][/bold yellow]      Speed Up (applies next brief)\n"
+            "  [bold yellow][-][/bold yellow]      Slow Down (applies next brief)\n"
             "  [bold red][s] or [q][/bold red] Stop Audio and Return\n\n"
             "[dim]Mitigating physical strain: Complete hands-free, screen-free study listening.[/dim]"
         )
         console.print(Panel(status_panel, border_style="cyan"))
 
-        # Check if playback finished on its own
-        # RunningState: 1 = Stopped / Done, 2 = Speaking
-        if speaker.Status.RunningState == 1 and not is_paused:
+        if not speaker.is_playing() and not is_paused:
             console.print("\n[bold green][OK] Audio Brief completed![/bold green]")
-            winsound.MessageBeep(winsound.MB_OK)
+            beep()
             time.sleep(1)
             break
 
-        # Check if user pressed a key
-        if msvcrt.kbhit():
-            key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
+        if kbhit():
+            key = getch().decode("utf-8", errors="ignore").lower()
 
             if key == " ":
                 if not is_paused:
-                    speaker.Pause()
+                    speaker.pause()
                     is_paused = True
                 else:
-                    speaker.Resume()
+                    speaker.resume()
                     is_paused = False
             elif key in ("+", "="):
-                if speaker.Rate < 10:
-                    speaker.Rate += 1
+                if speaker.rate < 10:
+                    speaker.rate += 1
             elif key in ("-", "_"):
-                if speaker.Rate > -10:
-                    speaker.Rate -= 1
-            elif key in ("s", "q", "x"):
-                speaker.Speak("", SVSFPurgeBeforeSpeak)  # Stop immediately
+                if speaker.rate > -10:
+                    speaker.rate -= 1
+            elif key in ("s", "q", "x", "\x03"):
+                speaker.stop()
                 break
 
         time.sleep(0.15)
@@ -209,7 +197,7 @@ def run_audio_brief(active_markdown: Optional[str] = None):
         else:
             console.print("[yellow][!] No active note or saved notes in Notes/ to read.[/yellow]")
             console.print("[dim]Press any key to return...[/dim]")
-            msvcrt.getch()
+            getch()
             return
 
     while True:
@@ -222,11 +210,11 @@ def run_audio_brief(active_markdown: Optional[str] = None):
             "  [bold green][2][/bold green] Core Taxonomy & Definitions Only\n"
             "  [bold yellow][3][/bold yellow] Exam Gotchas & Rules of Engagement Only\n"
             "  [bold red][q][/bold red] Return to Main Hub\n\n"
-            "[dim]All voice synthesis runs 100% offline via native Windows Speech API.[/dim]"
+            "[dim]All voice synthesis runs 100% offline via Piper / PipeWire.[/dim]"
         )
         console.print(Panel(menu_text, border_style="cyan"))
 
-        key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
+        key = getch().decode("utf-8", errors="ignore").lower()
 
         if key == "1":
             play_audio_stream(content, title=f"Full Brief - {source_title}")

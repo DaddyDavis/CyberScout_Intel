@@ -6,8 +6,11 @@ from typing import Generator, Callable, Optional
 OLLAMA_URL = "http://127.0.0.1:11434/api/generate"
 
 AVAILABLE_MODELS = [
-    "qwen2.5-coder:7b",
-    "llama3.1:8b"
+    "whiterabbitneo:latest",
+    "wrn-arsenal:latest",
+    "pentest-3b:latest",
+    "foundation-sec:latest",
+    "mistral-nemo:latest",
 ]
 
 TOOL_FAMILIES = {

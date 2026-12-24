@@ -1,8 +1,7 @@
 import os
 import sys
-import msvcrt
 import datetime
-import winsound
+from linux_compat import getch, beep
 from rich.console import Console
 from rich.panel import Panel
 from rich.markdown import Markdown
@@ -16,10 +15,11 @@ from scout_drill import start_drill_hub
 from scout_audio import run_audio_brief
 from scout_lab_runner import run_lab_runner
 
-console = Console(force_terminal=True, legacy_windows=False)
-ai = AIEngine(default_model="qwen2.5-coder:7b")
+console = Console(force_terminal=True)
+ai = AIEngine(default_model="whiterabbitneo:latest")
 
 DROPZONE_DIR = os.path.join(os.path.dirname(__file__), "dropzone")
+PREP_PDFS_DIR = os.path.expanduser("~/DeVry_Prep_PDFs")
 NOTES_DIR = os.path.join(os.path.dirname(__file__), "Notes")
 
 os.makedirs(DROPZONE_DIR, exist_ok=True)
@@ -35,26 +35,53 @@ def load_from_clipboard():
     text = get_clipboard_text()
     if text:
         current_text = text
-        current_source = "Windows Clipboard"
+        current_source = "Clipboard"
         return True
     return False
 
+def _read_source_file(file_path: str) -> str:
+    if file_path.lower().endswith(".pdf"):
+        from pypdf import PdfReader
+        reader = PdfReader(file_path)
+        pages = [p.extract_text() or "" for p in reader.pages]
+        return "\n".join(pages).strip()
+    with open(file_path, "r", encoding="utf-8", errors="replace") as f:
+        return f.read().strip()
+
 def load_from_dropzone():
     global current_text, current_source
-    files = [f for f in os.listdir(DROPZONE_DIR) if f.endswith(('.txt', '.md', '.log'))]
-    if not files:
-        console.print(f"[yellow][!] No text files found in: {DROPZONE_DIR}[/yellow]")
-        console.print("[dim]Drop a .txt or .md file into the folder and try again.[/dim]")
+    exts = (".txt", ".md", ".log", ".pdf")
+    candidates = []
+    for folder, label in [(DROPZONE_DIR, "dropzone"), (PREP_PDFS_DIR, "DeVry_Prep_PDFs")]:
+        if os.path.isdir(folder):
+            for fname in sorted(os.listdir(folder)):
+                if fname.lower().endswith(exts):
+                    candidates.append((label, fname, os.path.join(folder, fname)))
+    if not candidates:
+        console.print(f"[yellow][!] No .txt/.md/.log/.pdf files found in {DROPZONE_DIR} or {PREP_PDFS_DIR}[/yellow]")
+        console.print("[dim]Press any key to continue...[/dim]")
+        getch()
         return False
-    
-    file_path = os.path.join(DROPZONE_DIR, files[0])
+
+    console.print("\n[bold cyan]Pick a file (1-key):[/bold cyan]")
+    shown = candidates[:9]
+    for i, (label, fname, _) in enumerate(shown, 1):
+        console.print(f"  [bold cyan][{i}][/bold cyan] [{label}] {fname}")
+    console.print("  [dim][q] Cancel[/dim]")
+    pick = getch().decode("utf-8", errors="ignore").lower()
+    if not pick.isdigit():
+        return False
+    idx = int(pick)
+    if not (1 <= idx <= len(shown)):
+        return False
+    label, fname, file_path = shown[idx - 1]
     try:
-        with open(file_path, "r", encoding="utf-8", errors="replace") as f:
-            current_text = f.read().strip()
-            current_source = f"File: {files[0]}"
-            return True
+        current_text = _read_source_file(file_path)
+        current_source = f"{label}/{fname}"
+        return bool(current_text)
     except Exception as e:
         console.print(f"[red][!] Error reading file: {e}[/red]")
+        getch()
         return False
 
 def render_header():
@@ -158,7 +185,7 @@ def run_ai_task(mode_key: str, mode_name: str):
         last_mode_name = mode_name
 
     # Auditory ping to notify completion
-    winsound.MessageBeep()
+    beep()
 
     console.print("\n[dim]" + "-" * 60 + "[/dim]")
     console.print("[bold green][OK] Generation Complete![/bold green]")
@@ -200,7 +227,7 @@ def copy_to_clipboard():
         console.print("[yellow][!] No generated output to copy yet.[/yellow]")
         return
     if set_clipboard_text(last_output):
-        console.print("[bold green][OK] Output copied to Windows Clipboard! Ready to paste (Ctrl + V) into DeVry Canvas.[/bold green]")
+        console.print("[bold green][OK] Output copied to Clipboard! Ready to paste (Ctrl + V) into DeVry Canvas.[/bold green]")
     else:
         console.print("[red][!] Failed to copy to clipboard.[/red]")
 
@@ -210,25 +237,25 @@ def main():
     while True:
         render_header()
         
-        # Non-blocking single key wait
-        key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
+        # Single key wait
+        key = getch().decode("utf-8", errors="ignore").lower()
 
         if key == '1':
             run_ai_task("brief", "Executive Intel Brief (TL;DR)")
             console.print("\n[dim]Press any key to continue...[/dim]")
-            msvcrt.getch()
+            getch()
         elif key == '2':
             run_ai_task("discussion", "Discussion Board Post")
             console.print("\n[dim]Press any key to continue...[/dim]")
-            msvcrt.getch()
+            getch()
         elif key == '3':
             run_ai_task("commands", "CLI Command & Tool Extractor")
             console.print("\n[dim]Press any key to continue...[/dim]")
-            msvcrt.getch()
+            getch()
         elif key == '4':
             run_ai_task("quiz", "Rapid Comprehension Quiz")
             console.print("\n[dim]Press any key to continue...[/dim]")
-            msvcrt.getch()
+            getch()
         elif key == '5':
             start_drill_hub(active_markdown=last_output)
         elif key == '6':
@@ -237,25 +264,25 @@ def main():
             run_lab_runner()
         elif key == 'c':
             if load_from_clipboard():
-                console.print("[bold green][OK] Ingested fresh text from Windows Clipboard![/bold green]")
+                console.print("[bold green][OK] Ingested fresh text from Clipboard![/bold green]")
             else:
                 console.print("[yellow][!] Clipboard is empty or contains non-text data.[/yellow]")
         elif key == 'f':
             if load_from_dropzone():
-                console.print("[bold green][OK] Ingested file from dropzone![/bold green]")
+                console.print("[bold green][OK] Ingested file![/bold green]")
         elif key == 'y':
             copy_to_clipboard()
             console.print("[dim]Press any key to continue...[/dim]")
-            msvcrt.getch()
+            getch()
         elif key == 's':
             save_last_note()
             console.print("[dim]Press any key to continue...[/dim]")
-            msvcrt.getch()
+            getch()
         elif key == 'm':
             console.print(f"[bold cyan]>> Dedicated Engine: {ai.model} (Map-Reduce Academic Distiller)[/bold cyan]")
             console.print("[dim]Press any key to continue...[/dim]")
-            msvcrt.getch()
-        elif key in ('x', 'q'):
+            getch()
+        elif key in ('x', 'q', '\x03'):
             console.print("\n[cyan]CyberScout Intel shutdown complete. Stay tactical.[/cyan]")
             break
 

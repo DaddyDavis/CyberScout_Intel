@@ -9,15 +9,14 @@ Assistive Spaced Repetition & Cognitive Scaffolding
 import os
 import re
 import random
-import msvcrt
-import winsound
+from linux_compat import beep, getch
 from typing import List, Dict, Optional
 from rich.console import Console
 from rich.panel import Panel
 from rich.text import Text
 from rich.table import Table
 
-console = Console(force_terminal=True, legacy_windows=False)
+console = Console(force_terminal=True)
 NOTES_DIR = os.path.join(os.path.dirname(__file__), "Notes")
 
 def parse_markdown_to_cards(markdown_text: str) -> List[Dict[str, str]]:
@@ -140,7 +139,7 @@ def run_drill_session(cards: List[Dict[str, str]], source_title: str = "Active D
     if not cards:
         console.print("[yellow][!] No extractable flashcard concepts found in source text.[/yellow]")
         console.print("[dim]Press any key to return...[/dim]")
-        msvcrt.getch()
+        getch()
         return
 
     deck = list(cards)
@@ -190,32 +189,30 @@ def run_drill_session(cards: List[Dict[str, str]], source_title: str = "Active D
                 )
 
             # Wait for 1-key input
-            key = msvcrt.getch().decode("utf-8", errors="ignore").lower()
+            key = getch().decode("utf-8", errors="ignore").lower()
 
             if not revealed:
                 if key == " ":
                     revealed = True
-                    winsound.Beep(1200, 70)  # Subtle high pip on flip
+                    beep(1200, 70)
                     continue
                 elif key == "r":
                     deck.insert(0, card)
                     random.shuffle(deck)
-                    winsound.Beep(900, 100)
+                    beep(900, 100)
                     break
-                elif key in ("q", "x"):
+                elif key in ("q", "x", "\x03"):
                     return
             else:
                 if key == "1":
-                    # Mastered
                     mastered_count += 1
-                    winsound.Beep(1500, 100)  # Crisp success tone
+                    beep(1500, 100)
                     break
                 elif key == "2":
-                    # Re-queue card to end of deck
                     deck.append(card)
-                    winsound.Beep(600, 150)  # Low reminder tone
+                    beep(600, 150)
                     break
-                elif key in ("q", "x"):
+                elif key in ("q", "x", "\x03"):
                     return
 
     # Deck finished!
@@ -226,9 +223,9 @@ def run_drill_session(cards: List[Dict[str, str]], source_title: str = "Active D
         "[dim]Zero typing fatigue. 100% concept retention.[/dim]"
     )
     console.print(Panel(finish_panel, border_style="green"))
-    winsound.MessageBeep(winsound.MB_ICONASTERISK)
+    beep()
     console.print("\n[dim]Press any key to return to menu...[/dim]")
-    msvcrt.getch()
+    getch()
 
 def start_drill_hub(active_markdown: Optional[str] = None):
     """Entry point for Flash-Drill from intel_distiller or CLI."""
@@ -250,7 +247,7 @@ def start_drill_hub(active_markdown: Optional[str] = None):
         console.print("[yellow][!] No active note or saved notes found in Notes/ to drill.[/yellow]")
         console.print("[white]Run an Executive Brief first ([1]), or drop a note into Notes/.[/white]")
         console.print("\n[dim]Press any key to return...[/dim]")
-        msvcrt.getch()
+        getch()
         return
 
     run_drill_session(cards, source_title=source_name)
